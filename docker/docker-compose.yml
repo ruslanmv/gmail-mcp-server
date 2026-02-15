@@ -1,0 +1,31 @@
+version: "3.9"
+
+services:
+  gmail-mcp:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: gmail-mcp-server
+    restart: unless-stopped
+    ports:
+      - "9107:9107"
+    environment:
+      GMAIL_MCP_HOST: "0.0.0.0"
+      GMAIL_MCP_PORT: "9107"
+      GMAIL_MCP_LOG_LEVEL: "INFO"
+      GMAIL_MCP_TOKEN_KEY: "${GMAIL_MCP_TOKEN_KEY}"
+      GMAIL_MCP_GOOGLE_CLIENT_JSON: "/app/data/google_client_secret.json"
+      GMAIL_MCP_TOKEN_PATH: "/app/data/gmail_token.json.enc"
+      GMAIL_MCP_PRODUCTION: "true"
+    volumes:
+      - gmail-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:9107/health').raise_for_status()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  gmail-data:
+    driver: local
