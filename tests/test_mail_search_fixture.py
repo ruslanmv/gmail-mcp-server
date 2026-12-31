@@ -136,7 +136,7 @@ async def test_paired_search_only(monkeypatch, tmp_path):
     bridge = FastMCP("fixture", stateless_http=True, json_response=True)
 
     @bridge.tool(name=TOOL)
-    async def search(query: str) -> dict:
+    async def search(query: str) -> dict[str, bool | int]:
         result = await tool.handler({"query": query})
         if result.get("isError"):
             raise ValueError("search refused")
