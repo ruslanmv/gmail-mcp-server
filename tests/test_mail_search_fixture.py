@@ -18,16 +18,48 @@ def sample(*ids, cursor=None):
             "nextPageToken": cursor}
 
 
+class BlockedTokenStore:
+    def __init__(self):
+        self.load = Mock(side_effect=AssertionError("credential read forbidden"))
+        self.save = Mock(side_effect=AssertionError("credential write forbidden"))
+        self.clear = Mock(side_effect=AssertionError("credential removal forbidden"))
+
+    @property
+    def is_authenticated(self):
+        return self.load() is not None
+
+    def assert_unused(self):
+        self.load.assert_not_called()
+        self.save.assert_not_called()
+        self.clear.assert_not_called()
+
+
+@pytest.mark.parametrize("method,args", [("load", ()), ("save", (object(),)), ("clear", ())])
+def test_credential_guard_records_even_caught_access(method, args):
+    store = BlockedTokenStore()
+    store.assert_unused()
+    with pytest.raises(AssertionError, match="credential"):
+        getattr(store, method)(*args)
+    with pytest.raises(AssertionError):
+        store.assert_unused()
+
+
 @pytest.fixture
 def mailbox(tmp_path, monkeypatch):
     # The legacy registration module constructs token stores during import.
     monkeypatch.chdir(tmp_path)
     from gmail_mcp.auth import token_store
 
-    denied = Mock(side_effect=AssertionError("credential or network access"))
-    monkeypatch.setattr(token_store, "TokenStore", lambda: denied)
+    store = BlockedTokenStore()
+    denied = Mock(side_effect=AssertionError("network access forbidden"))
+    monkeypatch.setattr(token_store, "TokenStore", lambda: store)
     monkeypatch.setattr(socket.socket, "connect", denied)
-    from gmail_mcp.tools import tools_gmail
+    from gmail_mcp.auth import oauth
+    from gmail_mcp.tools import tools_auth, tools_gmail
+
+    # Imports may be cached from an earlier test. Guard both existing instances.
+    monkeypatch.setattr(oauth, "_store", store)
+    monkeypatch.setattr(tools_auth, "_store", store)
 
     service = Mock()
     messages = service.users.return_value.messages.return_value
@@ -36,6 +68,7 @@ def mailbox(tmp_path, monkeypatch):
     monkeypatch.setattr(tools_gmail, "get_service", lambda: service)
     yield tools_gmail, messages
     messages.send.assert_not_called()
+    store.assert_unused()
     denied.assert_not_called()
     assert not list(tmp_path.rglob("*token*"))
 
